@@ -10,6 +10,8 @@
 
 ## 🧱 Architecture (ELT medallion)
 
+🗺️ **[Schéma du dépôt (GitDiagram)](https://gitdiagram.com/valentinratigniet-byte/projet-10-pipeline-elt)** : vue d'ensemble générée automatiquement à partir du code.
+
 ```mermaid
 flowchart LR
     SRC[("public (OLTP)<br/>source qui évolue")] -- "EL incrémental<br/>watermark" --> RAW[("raw<br/>copie brute")]
