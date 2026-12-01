@@ -42,6 +42,40 @@ Détail et diagramme complémentaire : **[docs/pipeline.md](docs/pipeline.md)**.
 - **Tests de données** (dbt) : unicité des clés, `not_null`, intégrité référentielle.
 - **Orchestration** (Prefect) : retries, logs, échec propre → alertable.
 
+## 🧭 Méthodologie : la démarche, étape par étape
+
+**1. Partir d'un besoin précis : un tableau de bord à jour sans intervention.** Aux Projets 07 → 09, la chaîne
+était lancée à la main. La question devient : que faut-il pour que de nouvelles ventes arrivent seules dans
+Power BI, sans doublon et sans tout recalculer ?
+
+**2. Séparer le chargement de la transformation (ELT).** On copie d'abord la source telle quelle dans `raw`,
+sans rien modifier, puis on transforme dans l'entrepôt avec dbt. Si une règle de calcul change, on rejoue dbt
+sur le brut, sans réinterroger la source.
+
+**3. Choisir la stratégie de chargement table par table.** Les dimensions (clients, catégories, produits) sont
+petites : rechargées en entier, c'est plus simple et toujours juste. Les faits (commandes, lignes) grossissent :
+on ne charge que les commandes dont l'identifiant dépasse le plus grand déjà présent (watermark). Le tout se fait
+dans une seule transaction : en cas d'erreur, `raw` reste dans son état précédent.
+
+**4. Rendre l'incrément sûr à rejouer.** Côté chargement, `ON CONFLICT DO NOTHING` sur la clé de ligne. Côté dbt,
+`fct_sales` est incrémental avec une clé unique (commande, produit) et la stratégie `delete+insert` : relancer
+deux fois le pipeline ne crée aucun doublon.
+
+**5. Tester à chaque exécution, pas une fois.** 28 tests dbt (clés uniques, non nulles, intégrité référentielle,
+statuts autorisés) tournent après chaque `dbt run`, dans le même flux. Un test rouge fait échouer le flux.
+
+**6. Orchestrer pour les pannes.** Prefect enchaîne chargement → `dbt run` → `dbt test`, avec des relances
+automatiques (2 pour le chargement, 1 pour dbt) et des logs par étape : une coupure réseau passagère ne demande
+aucune intervention, un vrai problème s'arrête proprement.
+
+**7. Prouver l'incrément par un chiffre.** Après l'ajout de 100 ventes simulées, `dbt run` insère 314 lignes et
+la table passe de 121 017 à 121 331 lignes : seul le nouveau a été traité.
+
+**Ce que j'ai écarté et pourquoi :** un rechargement complet à chaque exécution (simple, mais de plus en plus
+lent), un incrément sur les dimensions (gain nul à ce volume). **Limite connue :** le watermark sur l'identifiant
+ne voit pas une commande ancienne qui change de statut (une annulation tardive) ; il faudrait une date de
+modification dans la source, ou une capture des changements (CDC), mise en œuvre au Projet 19 sur les fournisseurs SQL Server.
+
 ## 🚀 Rejouer le pipeline
 
 Prérequis : la base du **Projet 07** lancée (Docker, port 5433) + **Python ≥ 3.11**
